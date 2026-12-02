@@ -18,7 +18,7 @@ import (
 	"github.com/gen2brain/h265/heic"
 )
 
-const version = "1.5.0"
+const version = "1.6.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -39,6 +39,7 @@ type config struct {
 	noLossyPNG bool
 	pngColors  int
 	threshold  float64
+	minBytes   int64 // absolute escape: keep if saved ≥ this (0 = percent-only)
 	cacheDir   string // empty → UserCacheDir()/imgcrush; tests inject a temp dir
 }
 
@@ -59,6 +60,7 @@ var flagsWithValues = map[string]bool{
 	"png-level":  true,
 	"png-colors": true,
 	"threshold":  true,
+	"min-bytes":  true,
 	"outdir":     true,
 	"suffix":     true,
 	"format":     true,
@@ -123,12 +125,13 @@ func parseArgs(args []string, stdout, stderr io.Writer) (config, []string, int) 
 	fs.IntVar(&cfg.quality, "quality", 85, "JPEG/HEIC quality (1-100)")
 	fs.IntVar(&cfg.pngLevel, "png-level", 3, "PNG compression level (0=none, 1=fast, 2=default, 3=best)")
 	fs.IntVar(&cfg.pngColors, "png-colors", 256, "max palette size for lossy PNG (1-256)")
-	fs.Float64Var(&cfg.threshold, "threshold", 10, "skip if size gain is below this percent")
+	fs.Float64Var(&cfg.threshold, "threshold", 10, "skip if size gain is below this percent (unless --min-bytes saved)")
+	fs.Int64Var(&cfg.minBytes, "min-bytes", 64*1024, "always keep if bytes saved ≥ this (0 = percent-only)")
 	fs.StringVar(&cfg.outdir, "outdir", "", "write output to this directory")
 	fs.StringVar(&cfg.suffix, "suffix", "", "append suffix to output filenames (e.g. .min)")
 	fs.StringVar(&cfg.format, "format", "", "output format: jpeg, png, or heic (default: keep; HEIC→jpeg)")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report what would happen without writing")
-	fs.BoolVar(&cfg.force, "force", false, "compress even if gain is below --threshold")
+	fs.BoolVar(&cfg.force, "force", false, "compress even if gain is below --threshold/--min-bytes")
 	fs.BoolVar(&cfg.lossyPNG, "lossy-png", false, "force palette quantization for PNG")
 	fs.BoolVar(&cfg.noLossyPNG, "no-lossy-png", false, "disable automatic lossy PNG quantization")
 	fs.BoolVar(&cfg.noBackup, "no-backup", false, "skip creating .bak files in in-place mode")
@@ -199,6 +202,10 @@ func parseArgs(args []string, stdout, stderr io.Writer) (config, []string, int) 
 	}
 	if cfg.threshold < 0 || cfg.threshold > 100 {
 		fmt.Fprintf(stderr, "imgcrush: --threshold must be between 0 and 100\n")
+		return cfg, nil, 1
+	}
+	if cfg.minBytes < 0 {
+		fmt.Fprintf(stderr, "imgcrush: --min-bytes must be >= 0\n")
 		return cfg, nil, 1
 	}
 	if cfg.format != "" {
@@ -486,13 +493,14 @@ func processFile(path string, cfg *config) result {
 		return result{file: path, outFile: outPath, origSize: origSize, skipped: true, reason: "already optimal"}
 	}
 
-	gain := float64(origSize-newSize) / float64(origSize) * 100
-	if gain < cfg.threshold && !cfg.force {
+	saved := origSize - newSize
+	gain := float64(saved) / float64(origSize) * 100
+	if isMinimalGain(gain, saved, cfg) && !cfg.force {
 		if shouldWriteCache(cfg) {
 			storeSettledCache(cdir, path, fp, data)
 		}
 		return result{file: path, outFile: outPath, origSize: origSize, skipped: true,
-			reason: fmt.Sprintf("minimal gain: %.1f%%", gain)}
+			reason: fmt.Sprintf("minimal gain: %.1f%% (%s)", gain, humanSize(saved))}
 	}
 
 	if cfg.dryRun {
@@ -667,6 +675,19 @@ func outputPath(path string, cfg *config, destFormat string) string {
 		return base + cfg.suffix + outExt
 	}
 	return pathWithDestExt(path, destFormat)
+}
+
+// isMinimalGain reports whether a shrink should be skipped as not worth keeping.
+// Skip only when the percent gain is below --threshold AND the absolute savings
+// do not clear --min-bytes (when min-bytes > 0). min-bytes 0 is percent-only.
+func isMinimalGain(gainPercent float64, savedBytes int64, cfg *config) bool {
+	if gainPercent >= cfg.threshold {
+		return false
+	}
+	if cfg.minBytes > 0 && savedBytes >= cfg.minBytes {
+		return false
+	}
+	return true
 }
 
 func humanSize(b int64) string {

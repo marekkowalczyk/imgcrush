@@ -130,12 +130,13 @@ imgcrush --quiet photo.jpg
 | `--quality <1-100>` | JPEG/HEIC quality | 85 |
 | `--png-level <0-3>` | PNG compression level | 3 (best) |
 | `--png-colors <1-256>` | Max palette size for lossy PNG | 256 |
-| `--threshold <0-100>` | Skip if size gain is below this percent | 10 |
+| `--threshold <0-100>` | Skip if size gain is below this percent (unless `--min-bytes` saved) | 10 |
+| `--min-bytes <n>` | Always keep if bytes saved ≥ this (`0` = percent-only) | 65536 |
 | `--format <jpeg\|png\|heic>` | Output format | keep; HEIC→jpeg |
 | `--outdir <path>` | Write output to a directory | (in-place) |
 | `--suffix <string>` | Append suffix to output filenames | (none) |
 | `--dry-run` | Report what would happen, don't write | false |
-| `--force` | Compress even if gain is below `--threshold` (also bypasses cache read) | false |
+| `--force` | Compress even if gain is below `--threshold`/`--min-bytes` (also bypasses cache read) | false |
 | `--lossy-png` | Force palette quantization for PNG | false |
 | `--no-lossy-png` | Disable automatic lossy PNG quantization | false |
 | `--no-backup` | Skip creating .bak files in in-place mode | false |
@@ -164,7 +165,7 @@ extension), decodes the image, and re-encodes it with compression:
   - ≤256 unique colors → exact paletted PNG (pixel-lossless remap)
   - 257–2048 unique colors, binary alpha only → try lossy 256-color palette
   - otherwise → truecolor at max compression
-  - keeps the smallest candidate that passes the size-gain threshold
+  - keeps the smallest candidate that passes the dual size-gain gate
 
 ### Incremental cache
 
@@ -196,9 +197,11 @@ between results (no scrolling litany). Suppressed by `--quiet`.
   discards EXIF, ICC color profiles, and XMP data. This is inherent to
   the approach. Back up originals if you need metadata.
 - **JPEG compression is lossy.** Each decode/re-encode cycle loses some
-  quality. imgcrush mitigates this: if re-encoding wouldn't save at
-  least `--threshold` percent (default 10%), the file is skipped
-  (override with `--force`).
+  quality. imgcrush mitigates this: a shrink is skipped only when it
+  is below `--threshold` percent (default 10%) *and* below
+  `--min-bytes` absolute savings (default 64 KiB). Large files that
+  save hundreds of kilobytes but under 10% are kept. Override with
+  `--force`, or use `--min-bytes 0` for percent-only.
 - **PNG logos may be quantized.** Omakase can reduce logo-like PNGs to a
   palette. Use `--no-lossy-png` to forbid lossy quantization (exact
   palettes for ≤256-color images still run).

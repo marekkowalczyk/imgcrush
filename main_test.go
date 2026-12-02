@@ -374,6 +374,42 @@ func TestThresholdSkipsLowGain(t *testing.T) {
 	}
 }
 
+func TestIsMinimalGain(t *testing.T) {
+	cfg := &config{threshold: 10, minBytes: 64 * 1024}
+
+	// Under percent, under absolute → skip
+	if !isMinimalGain(9.6, 30*1024, cfg) {
+		t.Fatal("expected minimal: 9.6% and 30KiB")
+	}
+	// Under percent, over absolute → keep (the 3MiB PNG case)
+	if isMinimalGain(9.6, 320*1024, cfg) {
+		t.Fatal("expected keep: 9.6% but 320KiB saved")
+	}
+	// Over percent, under absolute → keep
+	if isMinimalGain(12, 1024, cfg) {
+		t.Fatal("expected keep: 12% clears threshold")
+	}
+	// Percent-only mode (min-bytes 0)
+	pctOnly := &config{threshold: 10, minBytes: 0}
+	if !isMinimalGain(9.6, 320*1024, pctOnly) {
+		t.Fatal("expected minimal in percent-only mode")
+	}
+	if isMinimalGain(10, 1, pctOnly) {
+		t.Fatal("expected keep at exactly threshold in percent-only mode")
+	}
+}
+
+func TestInvalidMinBytes(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--min-bytes", "-1", "testdata/jpeg/small-sunrise.jpg"}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("expected exit 1, got %d", code)
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("--min-bytes")) {
+		t.Fatalf("expected min-bytes error, got: %s", stderr.String())
+	}
+}
+
 func TestNoLossyPNGStillAllowsExactPalette(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"--dry-run", "--no-lossy-png", "testdata/png/simple-few-colors.png"}, &stdout, &stderr)

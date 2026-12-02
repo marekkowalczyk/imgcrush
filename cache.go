@@ -29,7 +29,8 @@ func resolveCacheDir(cfg *config) string {
 // 1.4.0 = path + size + mtime (Stat-only hits)
 // 1.5.0 = cascade: L0 inode Stat, L0b xattr, L2 content hash
 // 1.6.0 = HEIC input + --format in settings fingerprint
-const cacheAlgoVersion = "1.6.0"
+// 1.7.0 = --min-bytes in settings fingerprint (dual skip gate)
+const cacheAlgoVersion = "1.7.0"
 
 const (
 	cacheKindInode   = "i"
@@ -38,9 +39,9 @@ const (
 
 // settingsFingerprint returns an 8-hex digest of compression-relevant settings.
 func settingsFingerprint(cfg *config) string {
-	s := fmt.Sprintf("%s|q=%d|png=%d|colors=%d|lossy=%t|nolossy=%t|th=%.4f|fmt=%s",
+	s := fmt.Sprintf("%s|q=%d|png=%d|colors=%d|lossy=%t|nolossy=%t|th=%.4f|mb=%d|fmt=%s",
 		cacheAlgoVersion, cfg.quality, cfg.pngLevel, cfg.pngColors,
-		cfg.lossyPNG, cfg.noLossyPNG, cfg.threshold, cfg.format)
+		cfg.lossyPNG, cfg.noLossyPNG, cfg.threshold, cfg.minBytes, cfg.format)
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])[:8]
 }

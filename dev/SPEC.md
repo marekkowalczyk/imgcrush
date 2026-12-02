@@ -57,7 +57,10 @@ ImageOptim on macOS is a Rube Goldberg machine:
   `png.DefaultCompression`, `png.BestSpeed`, `png.BestCompression`,
   `png.NoCompression` (default: best compression)
 - `--png-colors <1-256>` — max palette size for lossy PNG (default: 256)
-- `--threshold <0-100>` — skip if size gain is below this percent (default: 10)
+- `--threshold <0-100>` — percent half of the skip gate (default: 10)
+- `--min-bytes <n>` — absolute half of the skip gate: always keep if
+  bytes saved ≥ this (default: 65536). `0` disables the absolute escape
+  (percent-only, jpegoptim-style)
 - `--lossy-png` / `--no-lossy-png` — force or forbid automatic lossy PNG
   quantization (mutually exclusive)
 - `--no-cache` — disable the incremental skip cache
@@ -72,7 +75,7 @@ For each PNG, imgcrush classifies the image and tournaments candidates:
   (`octreequant`); skip auto-lossy when any pixel has partial alpha
 - otherwise → truecolor only
 - always also encode truecolor; keep the smallest candidate that passes
-  never-grow + `--threshold`
+  never-grow + the dual skip gate (`--threshold` / `--min-bytes`)
 
 `--no-lossy-png` disables the 257–2048 quantization path but still allows
 exact palettes. `--lossy-png` forces a palette attempt even when the
@@ -106,12 +109,15 @@ Dry-run does not write cache entries.
 
 The MVP must be safe to run casually on real files without surprises:
 
-- **Skip well-compressed files.** If re-encoding would not reduce file size
-  by at least `--threshold` percent (default 10%), skip the file and report
-  it as "skipped (minimal gain)". Override with `--force`.
+- **Skip well-compressed files.** A shrink is "minimal" only when both
+  bars fail: gain below `--threshold` percent (default 10%) *and*
+  absolute savings below `--min-bytes` (default 64 KiB). Report as
+  "skipped (minimal gain)". Override with `--force`. `--min-bytes 0`
+  restores percent-only behavior.
 - **Never silently degrade.** Running imgcrush twice on the same JPEG must
   not keep degrading quality. The skip-if-minimal-gain rule handles this:
-  after the first compression, subsequent runs see below-threshold gain and skip.
+  after the first compression, subsequent runs see below-threshold gain
+  (and tiny absolute savings) and skip.
 - **Backup before overwrite.** In in-place mode, create a `.bak` copy of
   the original before writing. Flag `--no-backup` to skip.
 - **Refuse non-image files.** Exit with an error, don't silently produce
