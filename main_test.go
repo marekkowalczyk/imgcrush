@@ -393,6 +393,107 @@ func TestInvalidPNGColors(t *testing.T) {
 	}
 }
 
+func TestHEICDefaultsToJPEG(t *testing.T) {
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "sample.HEIC")
+	copyTestFile(t, "testdata/heic/libheif-example.heic", src)
+	orig, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--no-cache", src}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d: %s", code, stderr.String())
+	}
+	if !bytes.Contains(stdout.Bytes(), []byte("heic→jpeg")) {
+		t.Fatalf("expected heic→jpeg strategy, got: %s", stdout.String())
+	}
+
+	out := filepath.Join(tmp, "sample.jpg")
+	info, err := os.Stat(out)
+	if err != nil {
+		t.Fatalf("expected JPEG output %s: %v", out, err)
+	}
+	if info.Size() >= int64(len(orig)) {
+		t.Fatalf("JPEG (%d) not smaller than HEIC (%d)", info.Size(), len(orig))
+	}
+	if _, err := os.Stat(src); err == nil {
+		t.Fatal("original HEIC should be removed after in-place convert")
+	}
+	bak, err := os.ReadFile(src + ".bak")
+	if err != nil {
+		t.Fatal("expected .HEIC.bak backup")
+	}
+	if !bytes.Equal(bak, orig) {
+		t.Fatal("backup differs from original HEIC")
+	}
+}
+
+func TestHEICDryRunOutdir(t *testing.T) {
+	outdir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--dry-run", "--outdir", outdir, "testdata/heic/libheif-example.heic"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d: %s", code, stderr.String())
+	}
+	if !bytes.Contains(stdout.Bytes(), []byte("heic→jpeg")) {
+		t.Fatalf("expected heic→jpeg, got: %s", stdout.String())
+	}
+	entries, _ := os.ReadDir(outdir)
+	if len(entries) != 0 {
+		t.Fatal("dry-run wrote files to outdir")
+	}
+}
+
+func TestHEICAlreadyOptimalSkips(t *testing.T) {
+	// Synthetic chart HEIC is already small; JPEG q=85 grows → skip.
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--dry-run", "--no-cache", "testdata/heic/basic-8bit-srgb.heic"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d: %s", code, stderr.String())
+	}
+	if !bytes.Contains(stdout.Bytes(), []byte("skip")) {
+		t.Fatalf("expected skip when JPEG would grow, got: %s", stdout.String())
+	}
+}
+
+func TestInvalidFormatFlag(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--format", "gif", "testdata/jpeg/small-sunrise.jpg"}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatal("expected exit 1 for invalid --format")
+	}
+}
+
+func TestResolveFormat(t *testing.T) {
+	if got, _ := resolveFormat("heic", &config{}); got != "jpeg" {
+		t.Fatalf("auto HEIC → jpeg, got %q", got)
+	}
+	if got, _ := resolveFormat("png", &config{}); got != "png" {
+		t.Fatalf("auto PNG stays png, got %q", got)
+	}
+	if got, _ := resolveFormat("heic", &config{format: "heic"}); got != "heic" {
+		t.Fatalf("--format heic, got %q", got)
+	}
+	if got, _ := resolveFormat("jpeg", &config{format: "png"}); got != "png" {
+		t.Fatalf("--format png, got %q", got)
+	}
+}
+
+func TestPathWithDestExt(t *testing.T) {
+	if got := pathWithDestExt("a.HEIC", "jpeg"); got != "a.jpg" {
+		t.Fatalf("got %q", got)
+	}
+	if got := pathWithDestExt("a.JPEG", "jpeg"); got != "a.JPEG" {
+		t.Fatalf("should preserve ext spelling, got %q", got)
+	}
+	if got := pathWithDestExt("a.png", "heic"); got != "a.heic" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func copyTestFile(t *testing.T, src, dst string) {
 	t.Helper()
 	data, err := os.ReadFile(src)

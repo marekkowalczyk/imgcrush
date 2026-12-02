@@ -1,6 +1,6 @@
 # imgcrush
 
-A quick, non-hacky command-line tool for compressing JPEG and PNG
+A quick, non-hacky command-line tool for compressing JPEG, PNG, and HEIC
 images. One binary, no dependencies, pure Go.
 
 ## Project overview

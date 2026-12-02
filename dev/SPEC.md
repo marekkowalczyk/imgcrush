@@ -36,8 +36,9 @@ ImageOptim on macOS is a Rube Goldberg machine:
 ### Core behavior
 
 - Accept one or more file paths as arguments: `imgcrush photo.jpg logo.png`
-- Detect format (JPEG/PNG) from file content, not just extension
+- Detect format (JPEG/PNG/HEIC) from file content, not just extension
 - Compress and write output
+- HEIC defaults to JPEG output; `--format jpeg|png|heic` overrides
 
 ### Output modes (pick one via flag)
 
@@ -48,8 +49,10 @@ ImageOptim on macOS is a Rube Goldberg machine:
 
 ### Compression controls
 
-- `--quality <1-100>` — JPEG quality (default: 85, the "visually lossless"
-  sweet spot for Go's encoder — see dev/RESEARCH.md)
+- `--quality <1-100>` — JPEG/HEIC quality (default: 85, the "visually lossless"
+  sweet spot for Go's JPEG encoder — see dev/RESEARCH.md)
+- `--format <jpeg|png|heic>` — output format (default: keep JPEG/PNG;
+  HEIC→jpeg). Conversion runs through the destination crush path once.
 - `--png-level <0-3>` — PNG compression level mapped to Go's
   `png.DefaultCompression`, `png.BestSpeed`, `png.BestCompression`,
   `png.NoCompression` (default: best compression)
@@ -177,7 +180,7 @@ has nothing for lossless JPEG.
 - **Config file**: `imgcrush.conf` for default quality, output mode, etc.
 - **Parallel processing**: compress multiple files concurrently (`--jobs <n>`)
 - **Resize**: `--max-width`, `--max-height`, `--scale` flags
-- **WebP output**: `--format webp` to convert and compress to WebP
+- **WebP output**: extend `--format` with `webp` to convert and compress to WebP
 - **Metadata preservation (phase 1)**: `--keep-metadata` to preserve
   EXIF, ICC profiles, XMP, and IPTC data through compression. Uses raw
   byte-level segment/chunk splicing — no third-party library needed.

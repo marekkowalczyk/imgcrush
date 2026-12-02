@@ -786,15 +786,42 @@ The hats converge on a clear path:
 
 ---
 
-## 6. Design Implications Summary
+## 6. HEIC / HEIF (pure Go)
+
+As of late 2026, `github.com/gen2brain/h265` provides a pure-Go HEVC
+decoder and encoder plus a `heic` package (decode, encode, registers
+with `image.RegisterFormat`). No CGo, no WASM. MIT licensed; the
+library notes HEVC patent pools separately.
+
+Benchmark notes (imgcrush probe, Dec 2026):
+
+- **iPhone camera HEIC → JPEG q=85** typically lands at ~60–70% of the
+  HEIC size in ~1s for 12 MP shots (scan + flipchart corpus).
+- **HEIC → HEIC** at JPEG’s default q=85 often *grows*; library default
+  q=60 can save ~20% but costs ~10s+ per 12 MP image on Apple Silicon.
+- **HEIC → PNG truecolor** is a non-starter for photos (~4× larger).
+  Palette PNG is slower and usually worse than JPEG for camera content.
+
+**Product decision:** default HEIC output to JPEG through the existing
+JPEG crush path (one encode). `--format heic|png` overrides. Never-grow
++ `--threshold` cover already-efficient HEICs (synthetic charts, tiny
+demos). In-place conversion changes the extension, writes
+`original.HEIC.bak`, then removes the HEIC.
+
+Test fixtures: `testdata/heic/` (heic.fyi CC0 chart + libheif example).
+
+---
+
+## 7. Design Implications Summary
 
 | Concern | Decision |
 |---------|----------|
-| Format detection | stdlib `image.DecodeConfig` — no deps |
+| Format detection | stdlib `image.DecodeConfig` (+ HEIC via gen2brain/h265 register) |
 | JPEG compression | stdlib `image/jpeg` re-encode at q=85 default |
+| HEIC | Decode pure Go; default output JPEG; `--format` for heic/png |
 | PNG compression | Omakase: exact/lossy palette tournament + truecolor `BestCompression` |
 | Metadata | Stripped on re-encode; preserve via raw byte-level splicing (see section 5) |
-| Dependencies | Pure Go: `github.com/delthas/octreequant` for lossy palette |
+| Dependencies | Pure Go: `octreequant` + `gen2brain/h265` |
 | Better PNG | Post-omakase: klauspost/compress, filter optimization |
 | Skip-if-larger | Essential safety net, especially for already-optimized files |
 | External tools | None — pure Go only, no shelling out, ever |

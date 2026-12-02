@@ -14,9 +14,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/gen2brain/h265/heic"
 )
 
-const version = "1.4.0"
+const version = "1.5.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -27,6 +29,7 @@ type config struct {
 	pngLevel   int
 	outdir     string
 	suffix     string
+	format     string // empty = auto (keep JPEG/PNG; HEIC→jpeg)
 	dryRun     bool
 	force      bool
 	noBackup   bool
@@ -41,11 +44,12 @@ type config struct {
 
 type result struct {
 	file     string
+	outFile  string // set when written (or would write) to a different path
 	origSize int64
 	newSize  int64
 	skipped  bool
 	reason   string
-	strategy string // PNG: truecolor, palette, palette-lossy
+	strategy string // PNG: truecolor, palette, palette-lossy; HEIC→jpeg etc.
 	err      error
 }
 
@@ -57,6 +61,7 @@ var flagsWithValues = map[string]bool{
 	"threshold":  true,
 	"outdir":     true,
 	"suffix":     true,
+	"format":     true,
 }
 
 // splitCLIArgs separates flag tokens from file operands so flags may appear
@@ -115,12 +120,13 @@ func parseArgs(args []string, stdout, stderr io.Writer) (config, []string, int) 
 	var cfg config
 	var showVersion bool
 
-	fs.IntVar(&cfg.quality, "quality", 85, "JPEG quality (1-100)")
+	fs.IntVar(&cfg.quality, "quality", 85, "JPEG/HEIC quality (1-100)")
 	fs.IntVar(&cfg.pngLevel, "png-level", 3, "PNG compression level (0=none, 1=fast, 2=default, 3=best)")
 	fs.IntVar(&cfg.pngColors, "png-colors", 256, "max palette size for lossy PNG (1-256)")
 	fs.Float64Var(&cfg.threshold, "threshold", 10, "skip if size gain is below this percent")
 	fs.StringVar(&cfg.outdir, "outdir", "", "write output to this directory")
 	fs.StringVar(&cfg.suffix, "suffix", "", "append suffix to output filenames (e.g. .min)")
+	fs.StringVar(&cfg.format, "format", "", "output format: jpeg, png, or heic (default: keep; HEIC→jpeg)")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report what would happen without writing")
 	fs.BoolVar(&cfg.force, "force", false, "compress even if gain is below --threshold")
 	fs.BoolVar(&cfg.lossyPNG, "lossy-png", false, "force palette quantization for PNG")
@@ -132,13 +138,16 @@ func parseArgs(args []string, stdout, stderr io.Writer) (config, []string, int) 
 	fs.BoolVar(&showVersion, "v", false, "show version")
 
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "imgcrush %s — compress JPEG and PNG images\n\n", version)
+		fmt.Fprintf(stderr, "imgcrush %s — compress JPEG, PNG, and HEIC images\n\n", version)
 		fmt.Fprintf(stderr, "Usage: imgcrush [flags] <files...>\n\n")
 		fmt.Fprintf(stderr, "Flags may appear before or after filenames. Use -- to pass\n")
 		fmt.Fprintf(stderr, "filenames that start with -.\n\n")
+		fmt.Fprintf(stderr, "HEIC defaults to JPEG output (same basename, .jpg). Use --format heic\n")
+		fmt.Fprintf(stderr, "or --format png to keep or convert differently.\n\n")
 		fmt.Fprintf(stderr, "Note: re-encoding strips all metadata (EXIF, ICC profiles, XMP).\n")
 		fmt.Fprintf(stderr, "Back up originals if you need metadata preserved.\n")
-		fmt.Fprintf(stderr, "PNG omakase may quantize logo-like images to a palette for smaller files.\n\n")
+		fmt.Fprintf(stderr, "PNG omakase may quantize logo-like images to a palette for smaller files.\n")
+		fmt.Fprintf(stderr, "HEVC/HEIC may be patent-encumbered in some jurisdictions.\n\n")
 		fmt.Fprintf(stderr, "Flags:\n")
 		fs.PrintDefaults()
 	}
@@ -191,6 +200,14 @@ func parseArgs(args []string, stdout, stderr io.Writer) (config, []string, int) 
 	if cfg.threshold < 0 || cfg.threshold > 100 {
 		fmt.Fprintf(stderr, "imgcrush: --threshold must be between 0 and 100\n")
 		return cfg, nil, 1
+	}
+	if cfg.format != "" {
+		norm, err := normalizeFormat(cfg.format)
+		if err != nil {
+			fmt.Fprintf(stderr, "imgcrush: %v\n", err)
+			return cfg, nil, 1
+		}
+		cfg.format = norm
 	}
 
 	return cfg, files, -1
@@ -247,13 +264,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			totalNew += r.newSize
 			saved := float64(r.origSize-r.newSize) / float64(r.origSize) * 100
 			if !cfg.quiet {
+				label := r.file
+				if r.outFile != "" && r.outFile != r.file {
+					label = r.file + " -> " + r.outFile
+				}
 				if r.strategy != "" && r.strategy != "truecolor" {
 					fmt.Fprintf(stdout, "  %s  %s  %s -> %s (%.1f%%, %s)\n",
-						actionLabel(&cfg), r.file,
+						actionLabel(&cfg), label,
 						humanSize(r.origSize), humanSize(r.newSize), saved, r.strategy)
 				} else {
 					fmt.Fprintf(stdout, "  %s  %s  %s -> %s (%.1f%%)\n",
-						actionLabel(&cfg), r.file,
+						actionLabel(&cfg), label,
 						humanSize(r.origSize), humanSize(r.newSize), saved)
 				}
 			}
@@ -341,7 +362,7 @@ func writerIsTTY(w io.Writer) bool {
 }
 
 // outdirCollisions reports which input files would clobber each other's
-// output when written to a shared --outdir (same base filename).
+// output when written to a shared --outdir (same destination basename).
 func outdirCollisions(files []string, cfg *config) map[string]bool {
 	collisions := make(map[string]bool)
 	if cfg.outdir == "" {
@@ -349,14 +370,34 @@ func outdirCollisions(files []string, cfg *config) map[string]bool {
 	}
 	counts := make(map[string]int)
 	for _, f := range files {
-		counts[filepath.Base(f)]++
+		counts[predictedOutBase(f, cfg)]++
 	}
 	for _, f := range files {
-		if counts[filepath.Base(f)] > 1 {
+		if counts[predictedOutBase(f, cfg)] > 1 {
 			collisions[f] = true
 		}
 	}
 	return collisions
+}
+
+// predictedOutBase guesses the --outdir basename from the path extension and
+// --format. Content-based detection may differ for misnamed files; this is only
+// for collision checks before reads.
+func predictedOutBase(path string, cfg *config) string {
+	dest := cfg.format
+	if dest == "" {
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".heic", ".heif", ".hif":
+			dest = "jpeg"
+		case ".png":
+			dest = "png"
+		case ".jpg", ".jpeg":
+			dest = "jpeg"
+		default:
+			return filepath.Base(path)
+		}
+	}
+	return filepath.Base(pathWithDestExt(path, dest))
 }
 
 func actionLabel(cfg *config) string {
@@ -408,28 +449,41 @@ func processFile(path string, cfg *config) result {
 		return result{file: path, origSize: origSize, skipped: true, reason: "cached"}
 	}
 
-	format, err := detectFormat(data)
+	srcFormat, err := detectFormat(data)
 	if err != nil {
 		return result{file: path, err: err}
 	}
 
-	img, err := decodeImage(data, format)
+	destFormat, err := resolveFormat(srcFormat, cfg)
 	if err != nil {
-		return result{file: path, err: fmt.Errorf("cannot decode %s: %w", format, err)}
+		return result{file: path, err: err}
 	}
 
-	compressed, strategy, err := compressImage(img, format, cfg)
+	img, err := decodeImage(data, srcFormat)
 	if err != nil {
-		return result{file: path, err: fmt.Errorf("cannot encode %s: %w", format, err)}
+		return result{file: path, err: fmt.Errorf("cannot decode %s: %w", srcFormat, err)}
+	}
+
+	compressed, strategy, err := compressImage(img, destFormat, cfg)
+	if err != nil {
+		return result{file: path, err: fmt.Errorf("cannot encode %s: %w", destFormat, err)}
+	}
+	if srcFormat != destFormat {
+		if strategy != "" {
+			strategy = srcFormat + "→" + destFormat + ", " + strategy
+		} else {
+			strategy = srcFormat + "→" + destFormat
+		}
 	}
 
 	newSize := int64(len(compressed))
+	outPath := outputPath(path, cfg, destFormat)
 
 	if newSize >= origSize {
 		if shouldWriteCache(cfg) {
 			storeSettledCache(cdir, path, fp, data)
 		}
-		return result{file: path, origSize: origSize, skipped: true, reason: "already optimal"}
+		return result{file: path, outFile: outPath, origSize: origSize, skipped: true, reason: "already optimal"}
 	}
 
 	gain := float64(origSize-newSize) / float64(origSize) * 100
@@ -437,17 +491,18 @@ func processFile(path string, cfg *config) result {
 		if shouldWriteCache(cfg) {
 			storeSettledCache(cdir, path, fp, data)
 		}
-		return result{file: path, origSize: origSize, skipped: true,
+		return result{file: path, outFile: outPath, origSize: origSize, skipped: true,
 			reason: fmt.Sprintf("minimal gain: %.1f%%", gain)}
 	}
 
 	if cfg.dryRun {
-		return result{file: path, origSize: origSize, newSize: newSize, strategy: strategy}
+		return result{file: path, outFile: outPath, origSize: origSize, newSize: newSize, strategy: strategy}
 	}
 
-	outPath := outputPath(path, cfg)
+	inPlace := cfg.outdir == "" && cfg.suffix == ""
+	replacing := inPlace && outPath != path
 
-	if outPath == path && !cfg.noBackup {
+	if (outPath == path || replacing) && !cfg.noBackup {
 		if err := os.WriteFile(path+".bak", data, 0644); err != nil {
 			return result{file: path, err: fmt.Errorf("cannot create backup: %w", err)}
 		}
@@ -457,11 +512,18 @@ func processFile(path string, cfg *config) result {
 		return result{file: path, err: fmt.Errorf("cannot write: %w", err)}
 	}
 
+	if replacing {
+		if err := os.Remove(path); err != nil {
+			return result{file: path, outFile: outPath, origSize: origSize, newSize: newSize,
+				strategy: strategy, err: fmt.Errorf("wrote %s but cannot remove original: %w", outPath, err)}
+		}
+	}
+
 	if shouldWriteCache(cfg) {
 		storeSettledCache(cdir, outPath, fp, compressed)
 	}
 
-	return result{file: path, origSize: origSize, newSize: newSize, strategy: strategy}
+	return result{file: path, outFile: outPath, origSize: origSize, newSize: newSize, strategy: strategy}
 }
 
 func detectFormat(data []byte) (string, error) {
@@ -470,10 +532,37 @@ func detectFormat(data []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("not a supported image format")
 	}
-	if format != "jpeg" && format != "png" {
-		return "", fmt.Errorf("unsupported format: %s (only JPEG and PNG)", format)
+	switch format {
+	case "jpeg", "png", "heic":
+		return format, nil
+	default:
+		return "", fmt.Errorf("unsupported format: %s (JPEG, PNG, or HEIC)", format)
 	}
-	return format, nil
+}
+
+func normalizeFormat(s string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "jpg", "jpeg":
+		return "jpeg", nil
+	case "png":
+		return "png", nil
+	case "heic", "heif", "hif":
+		return "heic", nil
+	default:
+		return "", fmt.Errorf("--format must be jpeg, png, or heic (got %q)", s)
+	}
+}
+
+// resolveFormat picks the output codec: --format if set, else keep JPEG/PNG
+// and convert HEIC to JPEG.
+func resolveFormat(srcFormat string, cfg *config) (string, error) {
+	if cfg.format != "" {
+		return cfg.format, nil
+	}
+	if srcFormat == "heic" {
+		return "jpeg", nil
+	}
+	return srcFormat, nil
 }
 
 func decodeImage(data []byte, format string) (image.Image, error) {
@@ -483,6 +572,8 @@ func decodeImage(data []byte, format string) (image.Image, error) {
 		return jpeg.Decode(r)
 	case "png":
 		return png.Decode(r)
+	case "heic":
+		return heic.Decode(r)
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", format)
 	}
@@ -500,6 +591,12 @@ func compressImage(img image.Image, format string, cfg *config) ([]byte, string,
 		return buf.Bytes(), "", nil
 	case "png":
 		return crushPNG(img, cfg)
+	case "heic":
+		var buf bytes.Buffer
+		if err := heic.Encode(&buf, img, heic.EncodeOptions{Quality: cfg.quality}); err != nil {
+			return nil, "", err
+		}
+		return buf.Bytes(), "", nil
 	default:
 		return nil, "", fmt.Errorf("unsupported format: %s", format)
 	}
@@ -520,16 +617,56 @@ func pngCompressionLevel(level int) png.CompressionLevel {
 	}
 }
 
-func outputPath(path string, cfg *config) string {
+func defaultExt(format string) string {
+	switch format {
+	case "jpeg":
+		return ".jpg"
+	case "png":
+		return ".png"
+	case "heic":
+		return ".heic"
+	default:
+		return ""
+	}
+}
+
+func extMatchesFormat(ext, format string) bool {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg":
+		return format == "jpeg"
+	case ".png":
+		return format == "png"
+	case ".heic", ".heif", ".hif":
+		return format == "heic"
+	default:
+		return false
+	}
+}
+
+// pathWithDestExt returns path with its extension adjusted for destFormat,
+// preserving the original extension spelling when it already matches.
+func pathWithDestExt(path, destFormat string) string {
+	ext := filepath.Ext(path)
+	if extMatchesFormat(ext, destFormat) {
+		return path
+	}
+	return strings.TrimSuffix(path, ext) + defaultExt(destFormat)
+}
+
+func outputPath(path string, cfg *config, destFormat string) string {
 	if cfg.outdir != "" {
-		return filepath.Join(cfg.outdir, filepath.Base(path))
+		return filepath.Join(cfg.outdir, filepath.Base(pathWithDestExt(path, destFormat)))
 	}
 	if cfg.suffix != "" {
 		ext := filepath.Ext(path)
 		base := strings.TrimSuffix(path, ext)
-		return base + cfg.suffix + ext
+		outExt := ext
+		if !extMatchesFormat(ext, destFormat) {
+			outExt = defaultExt(destFormat)
+		}
+		return base + cfg.suffix + outExt
 	}
-	return path
+	return pathWithDestExt(path, destFormat)
 }
 
 func humanSize(b int64) string {

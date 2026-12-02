@@ -3,7 +3,7 @@
 [![Go Report Card](https://goreportcard.com/badge/github.com/marekkowalczyk/imgcrush)](https://goreportcard.com/report/github.com/marekkowalczyk/imgcrush)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A quick, non-hacky command-line tool for compressing JPEG and PNG images.
+A quick, non-hacky command-line tool for compressing JPEG, PNG, and HEIC images.
 One binary, pure Go (no CGo, no shelling out).
 
 ```
@@ -19,16 +19,16 @@ imgcrush: metadata (EXIF, ICC, XMP) will be stripped
 
 ## Product elevator statement
 
-For developers and anyone who shrinks JPEG and PNG images from scripts,
-CI, or SSH — people who need compression they can trust in automation —
-existing GUI-first tools are excellent at saving bytes but awkward or
-fragile as command-line citizens. imgcrush is a single pure-Go binary
-that compresses images with safe defaults (backups, dry-run, skip-if-
-minimal-gain) and honest Unix behavior (flags, exit codes, stdout/
-stderr). You get reliable, scriptable image crushing without installing
-a C toolchain or shelling out to a stack of external tools. Unlike
-ImageOptim-class wrappers, it is one binary you can drop into any
-workflow and reason about — trading peak compression ratio for
+For developers and anyone who shrinks JPEG, PNG, and HEIC images from
+scripts, CI, or SSH — people who need compression they can trust in
+automation — existing GUI-first tools are excellent at saving bytes but
+awkward or fragile as command-line citizens. imgcrush is a single
+pure-Go binary that compresses images with safe defaults (backups,
+dry-run, skip-if-minimal-gain) and honest Unix behavior (flags, exit
+codes, stdout/stderr). You get reliable, scriptable image crushing
+without installing a C toolchain or shelling out to a stack of external
+tools. Unlike ImageOptim-class wrappers, it is one binary you can drop
+into any workflow and reason about — trading peak compression ratio for
 simplicity and predictability.
 
 ## Why this exists
@@ -68,7 +68,7 @@ and Ricardo Gerardi's
 
 ## Install
 
-Requires Go 1.21 or later.
+Requires Go 1.24 or later.
 
 ```bash
 go install github.com/marekkowalczyk/imgcrush@latest
@@ -86,13 +86,20 @@ go install .
 
 ```bash
 # Compress files in-place (creates .bak backups)
-imgcrush photo.jpg logo.png
+imgcrush photo.jpg logo.png scan.HEIC
 
 # Dry run — see what would happen without writing anything
-imgcrush --dry-run *.jpg
+imgcrush --dry-run *.jpg *.HEIC
 
-# Set JPEG quality (default: 85)
+# Set JPEG quality (default: 85); also used for --format heic
 imgcrush --quality 75 photo.jpg
+
+# HEIC → JPEG by default (writes scan.jpg, backs up scan.HEIC.bak)
+imgcrush scan.HEIC
+
+# Keep HEIC or convert to PNG on request
+imgcrush --format heic --quality 60 photo.HEIC
+imgcrush --format png logo.HEIC
 
 # Write compressed files to a separate directory
 imgcrush --outdir ./compressed/ photo.jpg logo.png
@@ -120,10 +127,11 @@ imgcrush --quiet photo.jpg
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--quality <1-100>` | JPEG quality | 85 |
+| `--quality <1-100>` | JPEG/HEIC quality | 85 |
 | `--png-level <0-3>` | PNG compression level | 3 (best) |
 | `--png-colors <1-256>` | Max palette size for lossy PNG | 256 |
 | `--threshold <0-100>` | Skip if size gain is below this percent | 10 |
+| `--format <jpeg\|png\|heic>` | Output format | keep; HEIC→jpeg |
 | `--outdir <path>` | Write output to a directory | (in-place) |
 | `--suffix <string>` | Append suffix to output filenames | (none) |
 | `--dry-run` | Report what would happen, don't write | false |
@@ -147,6 +155,11 @@ extension), decodes the image, and re-encodes it with compression:
 - **JPEG**: Re-encodes at the specified quality level using Go's
   `image/jpeg` encoder. Default quality of 85 is a reasonable
   size-vs-quality sweet spot.
+- **HEIC**: Decoded with a pure-Go HEVC/HEIC codec. Default output is
+  JPEG (same basename, `.jpg`) through the normal JPEG crush path —
+  one encode, not a second pass. Use `--format heic` or `--format png`
+  to override. In-place conversion writes the new file, keeps
+  `original.HEIC.bak`, and removes the HEIC.
 - **PNG (omakase)**: Classifies each image and runs a small tournament:
   - ≤256 unique colors → exact paletted PNG (pixel-lossless remap)
   - 257–2048 unique colors, binary alpha only → try lossy 256-color palette
@@ -191,6 +204,8 @@ between results (no scrolling litany). Suppressed by `--quiet`.
   palettes for ≤256-color images still run).
 - **Backups by default.** In-place mode creates `.bak` copies before
   overwriting. Use `--no-backup` if you don't want them.
+- **HEVC patents.** HEIC decode/encode may be patent-encumbered depending
+  on jurisdiction; imgcrush does not grant patent rights.
 
 ### Tradeoffs vs ImageOptim
 
