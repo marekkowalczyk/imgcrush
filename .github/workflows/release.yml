@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v*"
+  # Fallback when a tag push does not enqueue workflows (e.g. some
+  # automation tokens). After tagging: gh workflow run Release --ref vX.Y.Z
+  workflow_dispatch:
 
 permissions:
   contents: write
