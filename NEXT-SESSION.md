@@ -2,10 +2,8 @@
 
 ## Completed last session
 
-- [x] ~~HEIC input (default → JPEG; `--format heic|png`)~~
-- [x] ~~v1.5.0 tagged + released (local goreleaser; Actions tag push did not fire)~~
-- [x] ~~Release `workflow_dispatch` fallback + CLAUDE.md release rule~~
-- [x] ~~Drop sunset Go Report Card badge; ignore `dist/`~~
+- [x] ~~Dual skip gate: `--min-bytes` (default 64 KiB) + `--threshold`~~
+- [x] ~~v1.6.0 tagged + released via `workflow_dispatch` (Actions success)~~
 
 ## Immediate
 
@@ -13,7 +11,7 @@
 
 ## Follow-ups opened by this session
 
-- None beyond the release-process rule already in CLAUDE.md.
+- None.
 
 ## Carried over
 
@@ -24,9 +22,9 @@
 
 ## Current state
 
-- CLI shows `1.5.0`; skip-cache algorithm epoch is `1.6.0` (HEIC + `--format`).
+- CLI shows `1.6.0`; skip-cache algorithm epoch is `1.7.0` (`--min-bytes` in fingerprint).
 - `go test ./...` passes (measured at close).
-- Latest GitHub release: https://github.com/marekkowalczyk/imgcrush/releases/tag/v1.5.0
+- Latest GitHub release: https://github.com/marekkowalczyk/imgcrush/releases/tag/v1.6.0
 
 ## Process notes
 
@@ -34,4 +32,5 @@
 - When the user says "performance," confirm bytes vs latency before proposing work.
 - Prefer Unix-normal flag parsing (flags before/after files; `--` only when needed) over inventing invocation quirks.
 - Unknown files always get crushed (iCloud download OK); settlement markers only skip *unnecessary* content reads for already-settled files (also in CLAUDE.md).
-- After tagging a release from this environment: `gh workflow run Release --ref vX.Y.Z` (also in CLAUDE.md).
+- After tagging a release from this environment: `gh workflow run Release --ref vX.Y.Z` (also in CLAUDE.md). Validated working this session.
+- When modeling skip/threshold after another CLI, check absolute magnitudes for typical file sizes — percent-alone undervalues large files.

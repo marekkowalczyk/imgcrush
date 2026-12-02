@@ -2,6 +2,23 @@
 
 Continuous improvement log. Each session ends with a brief review: what went well, what didn't, what to change. This is the POOGI (Process Of Ongoing Improvement) record for this project.
 
+## 2026-12-02 — Dual skip gate + v1.6.0
+
+**What went well:**
+- User caught that 9.6% on a 3.2 MiB PNG (~314 KiB) is not "minimal"; agreed without pushing back and designed a dual gate (percent OR absolute)
+- Dry-ran the user's file before release: `3.2 MB → 2.9 MB (9.6%)`, Saved `314.5 KB` — kept under new defaults
+- Followed CLAUDE.md release rule after the morning's tag-push miss: `gh workflow run Release --ref v1.6.0` → Actions success, assets published
+
+**What didn't go well:**
+- Percent-only `--threshold` was copied from jpegoptim without checking absolute magnitude for multi‑MiB files — the skip rule discarded real savings until the user challenged it
+- Offered "64 KiB or 100 KiB — your call" instead of picking a default when the user had already asked for a product recommendation
+
+**What we'll do differently:**
+- When adopting another tool's skip/threshold model, ask whether absolute bytes matter for this product's typical file sizes before shipping percent-only
+- If recommending a dual default, state the chosen numbers in the answer rather than leaving an open OR for the user to resolve
+
+---
+
 ## 2026-12-02 — HEIC support + v1.5.0
 
 **What went well:**
