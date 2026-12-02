@@ -1,7 +1,7 @@
 # imgcrush
 
-[![Go Report Card](https://goreportcard.com/badge/github.com/marekkowalczyk/imgcrush)](https://goreportcard.com/report/github.com/marekkowalczyk/imgcrush)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/marekkowalczyk/imgcrush)](https://github.com/marekkowalczyk/imgcrush/releases/latest)
 
 A quick, non-hacky command-line tool for compressing JPEG, PNG, and HEIC images.
 One binary, pure Go (no CGo, no shelling out).

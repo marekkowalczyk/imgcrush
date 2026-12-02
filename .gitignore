@@ -1,6 +1,9 @@
 # Binary
 imgcrush
 
+# GoReleaser
+dist/
+
 # Test output
 testdata/output/
 
