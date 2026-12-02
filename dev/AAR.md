@@ -2,6 +2,25 @@
 
 Continuous improvement log. Each session ends with a brief review: what went well, what didn't, what to change. This is the POOGI (Process Of Ongoing Improvement) record for this project.
 
+## 2026-12-02 — HEIC support + v1.5.0
+
+**What went well:**
+- Measured HEIC→JPEG / HEIC→HEIC / HEIC→PNG on real phone scans before choosing the default — JPEG won on size and latency
+- Default HEIC→JPEG through the existing crush path (one encode) kept Unix in-place semantics (`.jpg` + `.HEIC.bak`, remove original)
+- Probe proved tag pushes from this environment never enqueue repo workflows; `workflow_dispatch` does — fallback added to Release
+
+**What didn't go well:**
+- Assumed `git push origin v1.5.0` would fire goreleaser as in Sep; burned time on tag delete/repush before measuring with a probe workflow
+- Offered a Go Report Card refresh; the service has been sunset — badge was dead weight until removed after the fact
+- CLI still advertised Go 1.21 in README while `go.mod` required 1.24 — caught only in pre-release audit
+
+**What we'll do differently:**
+- After every release tag push from this environment: `gh workflow run Release --ref vX.Y.Z` (promoted to CLAUDE.md)
+- Before promising a third-party “refresh,” hit the URL once and confirm the service still exists
+- Pre-release checklist includes README install/Go version vs `go.mod`
+
+---
+
 ## 2026-09-01 — Cascade skip cache + v1.4.0 (#1)
 
 **What went well:**

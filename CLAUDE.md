@@ -73,6 +73,12 @@ go test ./...
   work because a file is remote/dataless (e.g. iCloud). Cache layers
   may avoid *unnecessary* content reads for already-settled files;
   unknown inputs still materialize and crush.
+- **Release tags need an explicit Actions kick.** Tag pushes from this
+  agent environment do not enqueue `on: push` workflows. After
+  `git tag vX.Y.Z && git push origin vX.Y.Z`, always run
+  `gh workflow run Release --ref vX.Y.Z` (workflow_dispatch on
+  `.github/workflows/release.yml`). Local `goreleaser release` is the
+  backup if Actions is unavailable.
 
 ## Code style
 
